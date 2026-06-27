@@ -21,7 +21,7 @@ streamlit run dashboard.py
 
 ### 3. Buka di browser
 ```
-http://localhost:8501
+https://czetu3hnu24dijlkapwbiv.streamlit.app/
 ```
 
 ---
