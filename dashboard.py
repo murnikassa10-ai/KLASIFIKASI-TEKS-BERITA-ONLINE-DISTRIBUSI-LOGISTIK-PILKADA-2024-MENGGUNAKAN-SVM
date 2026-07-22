@@ -1,8 +1,11 @@
+import re
 import streamlit as st
 import pandas as pd
 import numpy as np
 import plotly.graph_objects as go
 import plotly.express as px
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.svm import SVC
 
 # ── Page config ───────────────────────────────────────────────────────────────
 st.set_page_config(
@@ -173,6 +176,83 @@ COLORS = {
     "ADASYN":       "#d9534f",
 }
 
+CLASS_ORDER  = ["No Issues", "Late", "Incomplete", "Damaged"]
+CLASS_COLORS = {"No Issues": "#2176ae", "Late": "#d9534f", "Incomplete": "#e6a817", "Damaged": "#2ea87e"}
+
+# ── Demo classifier: illustrative training corpus ─────────────────────────────
+# Catatan: model asli dilatih pada 1.355 artikel berita hasil scraping (lihat Bab III
+# skripsi). Karena dataset & file model (.pkl) tidak disertakan dalam paket dashboard
+# ini, demo di bawah melatih SVM RBF + Class-Weighted secara ringan (on-the-fly) di
+# atas kalimat contoh yang merepresentasikan pola tiap kelas, dengan konfigurasi
+# TF-IDF & kernel yang identik dengan penelitian, agar alur klasifikasi tetap otentik.
+DEMO_CORPUS = {
+    "No Issues": [
+        "Logistik pemilu di kabupaten telah didistribusikan tepat waktu ke seluruh TPS",
+        "Seluruh surat suara dan kotak suara tiba dengan lancar sebelum hari pemungutan",
+        "KPU memastikan distribusi logistik pilkada berjalan sesuai jadwal tanpa kendala",
+        "Pengiriman kotak suara ke wilayah kepulauan berjalan aman dan tepat waktu",
+        "Tidak ada laporan masalah dalam pengiriman logistik pemilu di daerah ini",
+        "Distribusi surat suara ke setiap kecamatan berjalan normal dan sesuai rencana",
+        "Petugas KPPS menerima seluruh perlengkapan pemungutan suara dalam kondisi lengkap",
+        "Proses distribusi logistik pilkada di kota tersebut berjalan aman dan lancar",
+        "Semua kotak suara sudah sampai di gudang penyimpanan sesuai jadwal",
+        "Pengawas pemilu menyatakan distribusi logistik tahun ini berjalan tanpa hambatan",
+    ],
+    "Late": [
+        "Distribusi surat suara ke sejumlah TPS terpencil mengalami keterlambatan akibat cuaca buruk",
+        "Logistik pilkada di wilayah pegunungan terlambat tiba karena akses jalan terputus",
+        "Pengiriman kotak suara molor dari jadwal akibat keterlambatan truk ekspedisi",
+        "KPU mengakui keterlambatan distribusi logistik ke beberapa TPS di pulau terluar",
+        "Surat suara baru tiba di TPS menjelang penutupan akibat perjalanan yang tertunda",
+        "Cuaca ekstrem menyebabkan logistik pemilu terlambat sampai di beberapa kecamatan",
+        "Petugas mengaku menunggu berjam-jam karena pengiriman logistik pilkada tertunda",
+        "Distribusi ke daerah terpencil molor akibat kendaraan pengangkut logistik mogok",
+    ],
+    "Incomplete": [
+        "Sejumlah TPS melaporkan kekurangan jumlah surat suara saat pemungutan berlangsung",
+        "Logistik pilkada yang diterima tidak lengkap, tinta dan formulir C tidak tersedia",
+        "KPU menemukan kekurangan surat suara di beberapa TPS pada hari pemungutan",
+        "Sejumlah kotak suara tiba tanpa disertai segel dan formulir yang dibutuhkan",
+        "Petugas KPPS kekurangan alat coblos karena jumlah yang dikirim tidak sesuai",
+        "Distribusi logistik pilkada di beberapa TPS tidak lengkap, ada barang yang tertinggal",
+        "Ditemukan kekurangan bilik suara di sejumlah TPS saat proses pemungutan",
+    ],
+    "Damaged": [
+        "Ditemukan kotak suara yang rusak akibat proses pengiriman yang kurang hati-hati",
+        "Sejumlah surat suara basah dan rusak karena kemasan logistik bocor saat hujan",
+        "KPU mengganti kotak suara yang rusak akibat kecelakaan saat pengiriman logistik",
+        "Segel kotak suara ditemukan rusak saat logistik pilkada tiba di gudang KPU",
+        "Sejumlah bilik suara rusak akibat tertindih muatan lain selama pengiriman",
+        "Surat suara sobek dan rusak ditemukan di salah satu TPS wilayah pesisir",
+        "Kerusakan pada kotak suara terjadi akibat penyimpanan logistik yang kurang layak",
+    ],
+}
+
+
+def _clean_text(text: str) -> str:
+    """Preprocessing ringan: case folding + hapus URL, angka, dan tanda baca."""
+    text = text.lower()
+    text = re.sub(r"http\S+|www\.\S+", " ", text)
+    text = re.sub(r"[^a-z\s]", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text
+
+
+@st.cache_resource(show_spinner=False)
+def train_demo_pipeline():
+    texts, labels = [], []
+    for label, examples in DEMO_CORPUS.items():
+        for ex in examples:
+            texts.append(_clean_text(ex))
+            labels.append(label)
+
+    vectorizer = TfidfVectorizer(max_features=500, ngram_range=(1, 2))
+    X = vectorizer.fit_transform(texts)
+
+    clf = SVC(kernel="rbf", class_weight="balanced", probability=True, random_state=42)
+    clf.fit(X, labels)
+    return vectorizer, clf
+
 # ── Sidebar ───────────────────────────────────────────────────────────────────
 with st.sidebar:
     st.markdown("## 🗳️ Dashboard")
@@ -192,6 +272,7 @@ with st.sidebar:
         "📈 Hasil Klasifikasi",
         "🔬 Model Terbaik",
         "🔄 Imbalanced Data",
+        "🧪 Demo Klasifikasi",
     ], label_visibility="collapsed")
     st.markdown("---")
     st.markdown("""
@@ -681,6 +762,104 @@ elif page == "🔄 Imbalanced Data":
         })
         st.dataframe(adasyn_detail, use_container_width=True, height=190)
         st.caption("*Distribusi ADASYN bersifat adaptif — jumlah berbeda per kelas sesuai tingkat kesulitan klasifikasi*")
+
+# ══════════════════════════════════════════════════════════════════════════════
+# PAGE 6 — DEMO KLASIFIKASI
+# ══════════════════════════════════════════════════════════════════════════════
+elif page == "🧪 Demo Klasifikasi":
+    st.markdown("# Demo Klasifikasi Berita")
+    st.markdown("Coba masukkan teks berita untuk melihat bagaimana model mengklasifikasikan isu distribusi logistik")
+    st.markdown("---")
+
+    st.markdown("""
+    <div class="callout callout-blue">
+    
+    </div>
+    """, unsafe_allow_html=True)
+
+    vectorizer, clf = train_demo_pipeline()
+
+    contoh = {
+        "— Pilih contoh teks —": "",
+        "Contoh: No Issues": "Distribusi logistik pilkada di kabupaten tersebut berjalan lancar dan seluruh kotak suara tiba tepat waktu di setiap TPS.",
+        "Contoh: Late": "Logistik pemilu untuk sejumlah TPS di daerah pegunungan terlambat tiba karena akses jalan yang terputus akibat longsor.",
+        "Contoh: Incomplete": "Beberapa TPS melaporkan kekurangan surat suara dan tinta saat proses pemungutan suara berlangsung hari ini.",
+        "Contoh: Damaged": "Sejumlah kotak suara ditemukan rusak dan basah setelah proses pengiriman logistik yang kurang hati-hati.",
+    }
+    pilihan = st.selectbox("Muat contoh teks (opsional)", list(contoh.keys()))
+
+    teks_input = st.text_area(
+        "Teks berita",
+        value=contoh[pilihan],
+        height=140,
+        placeholder="Tempel atau ketik cuplikan berita tentang distribusi logistik pemilu di sini...",
+    )
+
+    run = st.button("🔍 Klasifikasikan", type="primary")
+
+    if run:
+        if not teks_input.strip():
+            st.markdown('<div class="callout callout-amber">⚠️ Masukkan teks berita terlebih dahulu.</div>', unsafe_allow_html=True)
+        else:
+            clean = _clean_text(teks_input)
+            X_new = vectorizer.transform([clean])
+            pred = clf.predict(X_new)[0]
+            proba = dict(zip(clf.classes_, clf.predict_proba(X_new)[0]))
+            proba = {c: proba.get(c, 0.0) for c in CLASS_ORDER}
+
+            st.markdown("---")
+            col_res, col_prob = st.columns([1, 2])
+
+            with col_res:
+                st.markdown('<p class="sec-title">Hasil Prediksi</p>', unsafe_allow_html=True)
+                color = CLASS_COLORS[pred]
+                st.markdown(f"""
+                <div class="callout" style="background:{color}18; border-left:3px solid {color}; color:{color};">
+                <span style="font-size:1.3rem; font-weight:700;">{pred}</span><br>
+                <span style="font-size:.8rem;">Keyakinan model: {proba[pred]*100:.1f}%</span>
+                </div>""", unsafe_allow_html=True)
+
+                st.markdown('<p class="sec-title" style="margin-top:1rem">Teks Setelah Cleaning</p>', unsafe_allow_html=True)
+                st.code(clean if clean else "(kosong setelah cleaning)", language=None)
+
+            with col_prob:
+                st.markdown('<p class="sec-title">Skor Keyakinan per Kelas</p>', unsafe_allow_html=True)
+                fig_proba = go.Figure(go.Bar(
+                    x=[proba[c] for c in CLASS_ORDER],
+                    y=CLASS_ORDER,
+                    orientation="h",
+                    marker_color=[CLASS_COLORS[c] for c in CLASS_ORDER],
+                    text=[f"{proba[c]*100:.1f}%" for c in CLASS_ORDER],
+                    textposition="outside",
+                ))
+                fig_proba.update_layout(
+                    height=260,
+                    xaxis=dict(range=[0, 1], title="Probabilitas", gridcolor="#e8f0f7"),
+                    margin=dict(t=10, b=30, l=10, r=40),
+                    paper_bgcolor="rgba(0,0,0,0)",
+                    plot_bgcolor="rgba(0,0,0,0)",
+                )
+                st.plotly_chart(fig_proba, use_container_width=True)
+
+            if proba[pred] < 0.4:
+                st.markdown('<div class="callout callout-amber">⚠️ Keyakinan model rendah — kemungkinan teks mengandung campuran isu atau kosakata di luar corpus contoh.</div>', unsafe_allow_html=True)
+
+    st.markdown("---")
+    st.markdown('<p class="sec-title">Empat Kelas Klasifikasi</p>', unsafe_allow_html=True)
+    c1, c2, c3, c4 = st.columns(4)
+    kelas_desc = [
+        ("No Issues", "Distribusi logistik berjalan lancar tanpa kendala berarti"),
+        ("Late", "Logistik terlambat tiba akibat cuaca, akses jalan, atau transportasi"),
+        ("Incomplete", "Jumlah atau kelengkapan logistik yang diterima tidak sesuai kebutuhan"),
+        ("Damaged", "Logistik rusak, basah, atau tidak layak pakai saat diterima"),
+    ]
+    for col, (label, desc) in zip([c1, c2, c3, c4], kelas_desc):
+        color = CLASS_COLORS[label]
+        col.markdown(f"""
+        <div class="callout" style="background:{color}18; border-left:3px solid {color}; color:{color};">
+        <b>{label}</b><br><span style="font-size:.78rem">{desc}</span>
+        </div>""", unsafe_allow_html=True)
+
 
 # ── Footer ────────────────────────────────────────────────────────────────────
 st.markdown("---")

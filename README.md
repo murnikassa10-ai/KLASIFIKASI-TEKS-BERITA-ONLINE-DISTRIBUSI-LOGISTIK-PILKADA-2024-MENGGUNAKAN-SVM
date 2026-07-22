@@ -21,7 +21,7 @@ streamlit run dashboard.py
 
 ### 3. Buka di browser
 ```
-https://czetu3hnu24dijlkapwbiv.streamlit.app/
+http://localhost:8501
 ```
 
 ---
@@ -34,6 +34,7 @@ https://czetu3hnu24dijlkapwbiv.streamlit.app/
 | 📈 Hasil Klasifikasi | Tabel & grafik F1 Macro + CV Mean F1, ranking 16 konfigurasi, filter interaktif |
 | 🔬 Analisis Model Terbaik | Confusion matrix, presisi/recall/F1 per kelas (RBF + Class Weight) |
 | 🔄 Distribusi Data | Perbandingan Asli vs SMOTE vs ADASYN, rasio imbalance |
+| 🧪 Demo Klasifikasi | Coba klasifikasikan teks berita secara langsung (SVM RBF + Class-Weighted dilatih ringan pada contoh ilustratif) |
 
 ---
 
